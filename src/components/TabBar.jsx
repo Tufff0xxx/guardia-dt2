@@ -6,6 +6,7 @@ const TABS = [
   { id: 'base', label: 'En base' },
   { id: 'novedades', label: 'Novedades' },
   { id: 'mensaje', label: 'Mensaje' },
+  { id: 'noche', label: '🌙 Turno noche' },
 ]
 
 function TabBar({ tabActiva, onChange }) {

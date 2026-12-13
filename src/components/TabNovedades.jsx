@@ -4,9 +4,28 @@ function TabNovedades({ personal, novedades, onChange, companiaFiltro, onCompani
     try { return JSON.parse(persona)?.guardia } catch { return null }
   }
 
+  function dniDe(persona) {
+    try { return JSON.parse(persona)?.dni } catch { return null }
+  }
+
+  // personal ya viene sin los asignados a móviles/guardia/infantes ni los del rol de la mañana
   const personalFiltrado = companiaFiltro
     ? personal.filter(p => p.guardia === companiaFiltro)
     : personal
+
+  // Para cada novedad: los sobrantes que no tienen otra novedad, más el que ya está elegido
+  function opcionesPara(novedad) {
+    const conOtraNovedad = new Set(novedades.filter(n => n !== novedad).map(n => dniDe(n.persona)).filter(Boolean))
+    const opciones = personalFiltrado
+      .filter(p => !conOtraNovedad.has(p.dni))
+      .map(p => ({ value: JSON.stringify(p), label: p.efectivo, dni: p.dni }))
+    const elegido = dniDe(novedad.persona)
+    if (elegido && !opciones.some(o => o.dni === elegido)) {
+      const p = JSON.parse(novedad.persona)
+      opciones.unshift({ value: novedad.persona, label: p.efectivo || `${p.jerarquia} ${p.nombre}`, dni: elegido })
+    }
+    return opciones
+  }
 
   const novedadesFiltradas = companiaFiltro
   ? novedades.filter(n => companiaDeNovedad(n.persona) === companiaFiltro || !n.persona)
@@ -50,6 +69,9 @@ function TabNovedades({ personal, novedades, onChange, companiaFiltro, onCompani
             ? `Mostrando ${novedadesFiltradas.length} novedades de compañía ${companiaFiltro}`
             : `Mostrando todas las novedades (${novedades.length})`}
         </p>
+        <p style={{ fontSize: '12px', color: '#666', marginTop: '0.25rem' }}>
+          Para elegir aparecen {personalFiltrado.filter(p => !novedades.some(n => dniDe(n.persona) === p.dni)).length} efectivos sin asignar y sin novedad (no están en móviles, guardia, infantes ni en el rol de la mañana).
+        </p>
       </div>
 
       {novedadesFiltradas.map((n, i) => (
@@ -70,8 +92,8 @@ function TabNovedades({ personal, novedades, onChange, companiaFiltro, onCompani
               <label className="field-label">Efectivo</label>
               <select className="field-select" value={n.persona} onChange={e => actualizar(n, 'persona', e.target.value)}>
                 <option value="">-- seleccionar --</option>
-                {personalFiltrado.map(p => (
-                  <option key={p.dni} value={JSON.stringify(p)}>{p.efectivo}</option>
+                {opcionesPara(n).map(o => (
+                  <option key={o.dni} value={o.value}>{o.label}</option>
                 ))}
               </select>
             </div>

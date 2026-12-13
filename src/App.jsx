@@ -9,7 +9,19 @@ import TabNovedades from './components/TabNovedades'
 import TabInfantes from './components/TabInfantes'
 import { guardarBorrador, cargarBorrador } from './firebase'
 import TabMensaje from './components/TabMensaje'
+import TabNoche from './components/TabNoche'
 import './App.css'
+
+const NOCHE_VACIA = { texto: '', dnis: [], noExcluir: [], porNombre: [], sinReconocer: [] }
+
+// Firebase no guarda listas vacías: al cargar pueden faltar los campos.
+const normalizarNoche = n => ({
+  texto: n?.texto || '',
+  dnis: n?.dnis || [],
+  noExcluir: n?.noExcluir || [],
+  porNombre: n?.porNombre || [],
+  sinReconocer: n?.sinReconocer || []
+})
 
 const SHEET_ID = '1fIZCewChVYl1oXmYsTLSeINtYj0Sr5--K3r11YBdwzM'
 const API_KEY = 'AIzaSyCVLH6YMTyytuVDkICayvjxtTow8t0l3cY'
@@ -37,6 +49,7 @@ function App() {
   movil: '', jefe: '', chofer: '', rugger: '', handy: ''
   })
   const [companiaFiltroNovedades, setCompaniaFiltroNovedades] = useState('')
+  const [noche, setNoche] = useState(NOCHE_VACIA)
   const [movilesActivos, setMovilesActivos] = useState([
   { sector: '', movil: '', p1: '', p2: '', rugger: '',p3: '', handy: '', obs: '' }
   
@@ -50,7 +63,8 @@ function App() {
     fuera,
     base,
     novedades,
-    infantes
+    infantes,
+    noche
   }
   const ok = await guardarBorrador(datos)
   alert(ok ? '✅ Borrador guardado correctamente' : '❌ Error al guardar')
@@ -66,6 +80,7 @@ async function handleCargarBorrador() {
   if (datos.base) setBase(datos.base)
   if (datos.novedades) setNovedades(datos.novedades)
   if (datos.infantes) setInfantes(datos.infantes)
+  setNoche(normalizarNoche(datos.noche))
   alert('✅ Borrador cargado correctamente')
 }
 
@@ -160,7 +175,24 @@ setAdministrativos(listaAdministrativos)
       .map(n => { try { return JSON.parse(n.persona)?.dni } catch { return null } })
       .filter(Boolean)
   )
-  const personalDisponibleGuardia = personal.filter(p => !dnisConNovedad.has(p.dni))
+  // Los que salieron en el rol de la mañana (menos los que doblan turno)
+  const dnisTurnoManana = new Set(noche.dnis.filter(d => !noche.noExcluir.includes(d)))
+  const cantidadOcultosNoche = [...dnisTurnoManana]
+    .filter(d => personal.some(p => p.dni === d) || administrativos.some(p => p.dni === d))
+    .length
+  const personalDisponibleGuardia = personal.filter(p => !dnisConNovedad.has(p.dni) && !dnisTurnoManana.has(p.dni))
+  const administrativosDisponibles = administrativos.filter(p => !dnisTurnoManana.has(p.dni))
+
+  // Los que ya tienen un lugar en el rol: guardia, móvil de jefatura, móviles e infantes
+  const dniDe = val => { try { return JSON.parse(val)?.dni } catch { return null } }
+  const dnisAsignados = new Set([
+    ...guardia.roles.map(r => r.persona),
+    movilJefatura.jefe, movilJefatura.chofer,
+    ...movilesActivos.flatMap(m => [m.p1, m.p2, m.p3]),
+    ...infantes.flatMap(inf => [inf.e1, inf.e2, inf.e3])
+  ].map(dniDe).filter(Boolean))
+  // Para cargar novedades: los que sobran (ni en el rol de la mañana ni asignados)
+  const personalSobrante = personal.filter(p => !dnisTurnoManana.has(p.dni) && !dnisAsignados.has(p.dni))
   return (
     <div className="app-container">
       <Header estado={estado} />
@@ -175,7 +207,24 @@ setAdministrativos(listaAdministrativos)
   >📂 Cargar borrador</button>
 </div>
       <TabBar tabActiva={tabActiva} onChange={setTabActiva} />
-     
+
+      {cantidadOcultosNoche > 0 && tabActiva !== 'noche' && (
+        <button
+          onClick={() => setTabActiva('noche')}
+          style={{ width: '100%', textAlign: 'left', padding: '0.6rem 0.85rem', minHeight: '44px', marginBottom: '0.75rem', borderRadius: '8px', border: '1px solid #3c3489', background: '#eeedfe', color: '#3c3489', cursor: 'pointer', fontSize: '13px', fontWeight: '600' }}
+        >🌙 Turno noche: {cantidadOcultosNoche === 1 ? '1 efectivo del rol de la mañana oculto' : `${cantidadOcultosNoche} efectivos del rol de la mañana ocultos`} · ver</button>
+      )}
+
+      {tabActiva === 'noche' && (
+        <TabNoche
+          key={noche.texto}
+          noche={noche}
+          onChange={setNoche}
+          personal={personal}
+          administrativos={administrativos}
+        />
+      )}
+
       {tabActiva === 'moviles' && (
     <TabMoviles
     personal={personalDisponibleGuardia}
@@ -209,7 +258,7 @@ setAdministrativos(listaAdministrativos)
 )}
   {tabActiva === 'novedades' && (
   <TabNovedades
-    personal={personal}
+    personal={personalSobrante}
     novedades={novedades}
     onChange={setNovedades}
     companiaFiltro={companiaFiltroNovedades}
@@ -233,7 +282,7 @@ setAdministrativos(listaAdministrativos)
     {tabActiva === 'guardia' && (
   <TabGuardia
     personal={personalDisponibleGuardia}
-    administrativos={administrativos}
+    administrativos={administrativosDisponibles}
     datos={guardia}
     onChange={setGuardia}
     movilJefatura={movilJefatura}
